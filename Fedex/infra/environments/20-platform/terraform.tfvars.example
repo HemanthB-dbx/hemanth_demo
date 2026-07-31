@@ -1,0 +1,162 @@
+# =============================================================================
+# DataWorks 2.0 - Platform layer (dev) example values.
+# Copy to dev.tfvars and replace REPLACE_ME placeholders with FedEx-provided values.
+# Apply with: terraform apply -var-file=dev.tfvars
+#
+# Naming: <catalog> = dw2_<zone>_<env>; schemas = <layer>_<product>.
+# The three reference data products below (customer_360, shipment_events, network_ops)
+# satisfy the M1.3 "reference designs for three representative data products".
+# =============================================================================
+environment = "dev"
+
+# --- Wiring (from layer 10 outputs, or FedEx-provided) ---
+databricks_account_id           = "REPLACE_ME-databricks-account-id"
+databricks_workspace_url        = "https://REPLACE_ME.azuredatabricks.net"
+databricks_workspace_numeric_id = "REPLACE_ME-workspace-numeric-id"
+region                          = "eastus2"
+
+# --- Metastore ---
+create_metastore      = true
+metastore_name        = "dataworks2-us"
+metastore_owner_group = "dw2-platform-admins"
+
+# --- Identity: producer/consumer RBAC groups + automation SPs ---
+groups = {
+  platform_admins = { display_name = "dw2-platform-admins", allow_cluster_create = true }
+  data_engineers  = { display_name = "dw2-data-engineers", allow_cluster_create = true }
+  producers       = { display_name = "dw2-producers" }
+  consumers       = { display_name = "dw2-consumers" }
+}
+
+service_principals = {
+  ingestion_sp = {
+    display_name   = "dw2-ingestion-sp"
+    application_id = "REPLACE_ME-ingestion-sp-app-id" # existing Entra app; omit to auto-generate
+    member_of      = ["data_engineers", "producers"]
+  }
+}
+
+# --- UC storage: reference FedEx-provided ADLS containers + Access Connector ---
+uc_owner_group = "dw2-platform-admins"
+
+storage_credentials = {
+  dw2_sc = {
+    access_connector_id = "REPLACE_ME/providers/Microsoft.Databricks/accessConnectors/dw2-ac"
+    comment             = "DataWorks 2.0 storage credential (FedEx-provided access connector)"
+  }
+}
+
+# One external location per zone. Replace the ADLS account/container placeholders.
+external_locations = {
+  inbound   = { url = "abfss://inbound@REPLACE_ME.dfs.core.windows.net/dev", credential_key = "dw2_sc" }
+  curated   = { url = "abfss://curated@REPLACE_ME.dfs.core.windows.net/dev", credential_key = "dw2_sc" }
+  outbound  = { url = "abfss://outbound@REPLACE_ME.dfs.core.windows.net/dev", credential_key = "dw2_sc" }
+  reference = { url = "abfss://reference@REPLACE_ME.dfs.core.windows.net/dev", credential_key = "dw2_sc" }
+}
+
+# --- Catalogs: Zone x Environment. Schemas hold per-product medallion layers. ---
+catalogs = {
+  dw2_inbound_dev = {
+    storage_root = "abfss://inbound@REPLACE_ME.dfs.core.windows.net/dev"
+    comment      = "Raw landing (bronze) for Atlas Gold, third-party and customer sources"
+    schemas = {
+      bronze_customer_360   = { comment = "Bronze - customer 360" , volumes = { landing = { volume_type = "MANAGED" } } }
+      bronze_shipment_events = { comment = "Bronze - shipment events", volumes = { landing = { volume_type = "MANAGED" } } }
+      bronze_network_ops    = { comment = "Bronze - network ops" }
+    }
+  }
+  dw2_curated_dev = {
+    storage_root = "abfss://curated@REPLACE_ME.dfs.core.windows.net/dev"
+    comment      = "Cleansed/standardized (silver) - internal"
+    schemas = {
+      silver_customer_360    = { comment = "Silver - customer 360" }
+      silver_shipment_events = { comment = "Silver - shipment events" }
+      silver_network_ops     = { comment = "Silver - network ops" }
+    }
+  }
+  dw2_outbound_dev = {
+    storage_root = "abfss://outbound@REPLACE_ME.dfs.core.windows.net/dev"
+    comment      = "Published data products (gold) - consumer-facing; RLS/ABAC applied here"
+    schemas = {
+      gold_customer_360    = { comment = "Gold data product - customer 360" }
+      gold_shipment_events = { comment = "Gold data product - shipment events" }
+      gold_network_ops     = { comment = "Gold data product - network ops" }
+    }
+  }
+  dw2_reference_dev = {
+    storage_root = "abfss://reference@REPLACE_ME.dfs.core.windows.net/dev"
+    comment      = "Shared reference / lookup data"
+    schemas = {
+      lookups = { comment = "Reference dimensions and lookups" }
+    }
+  }
+}
+
+# --- Grants: producer/consumer model ---
+catalog_grants = {
+  dw2_inbound_dev   = [{ principal = "dw2-data-engineers", privileges = ["USE_CATALOG", "USE_SCHEMA", "CREATE_SCHEMA", "CREATE_TABLE", "CREATE_VOLUME"] }]
+  dw2_curated_dev   = [{ principal = "dw2-data-engineers", privileges = ["USE_CATALOG", "USE_SCHEMA", "CREATE_SCHEMA", "CREATE_TABLE"] }]
+  dw2_outbound_dev  = [
+    { principal = "dw2-producers", privileges = ["USE_CATALOG", "USE_SCHEMA", "CREATE_TABLE"] },
+    { principal = "dw2-consumers", privileges = ["USE_CATALOG"] },
+  ]
+  dw2_reference_dev = [{ principal = "dw2-consumers", privileges = ["USE_CATALOG", "USE_SCHEMA", "SELECT"] }]
+}
+
+schema_grants = {
+  "dw2_outbound_dev.gold_customer_360"    = [{ principal = "dw2-consumers", privileges = ["USE_SCHEMA", "SELECT"] }]
+  "dw2_outbound_dev.gold_shipment_events" = [{ principal = "dw2-consumers", privileges = ["USE_SCHEMA", "SELECT"] }]
+  "dw2_outbound_dev.gold_network_ops"     = [{ principal = "dw2-consumers", privileges = ["USE_SCHEMA", "SELECT"] }]
+}
+
+external_location_grants = {
+  inbound = [{ principal = "dw2-data-engineers", privileges = ["CREATE_EXTERNAL_TABLE", "READ_FILES", "WRITE_FILES"] }]
+}
+
+# --- Compute: a UC-compatible cluster policy, one shared cluster, one SQL warehouse ---
+cluster_policies = {
+  dw2_general = {
+    description = "DataWorks 2.0 general-purpose policy (UC, autoscaling, auto-terminate)"
+    # definition is a literal JSON string (tfvars must not depend on function calls).
+    definition = <<-JSON
+      {
+        "spark_version": { "type": "unlimited", "defaultValue": "15.4.x-scala2.12" },
+        "autotermination_minutes": { "type": "range", "maxValue": 60, "defaultValue": 30 },
+        "data_security_mode": { "type": "fixed", "value": "USER_ISOLATION" }
+      }
+    JSON
+  }
+}
+
+clusters = {
+  dw2-dev-shared = {
+    spark_version      = "15.4.x-scala2.12"
+    node_type_id       = "Standard_DS3_v2"
+    min_workers        = 1
+    max_workers        = 4
+    data_security_mode = "USER_ISOLATION"
+    policy_key         = "dw2_general"
+  }
+}
+
+sql_warehouses = {
+  dw2-dev-wh = {
+    cluster_size   = "Small"
+    auto_stop_mins = 10
+    warehouse_type = "PRO"
+  }
+}
+
+# --- Workspace objects: per-product folders + ACLs ---
+directories = [
+  "/DataWorks2/customer_360",
+  "/DataWorks2/shipment_events",
+  "/DataWorks2/network_ops",
+]
+
+directory_permissions = {
+  "/DataWorks2/customer_360" = [
+    { group_name = "dw2-data-engineers", permission_level = "CAN_MANAGE" },
+    { group_name = "dw2-consumers", permission_level = "CAN_READ" },
+  ]
+}

@@ -1,0 +1,56 @@
+# Databricks Asset Bundle (DAB) for the DataWorks 2.0 ingestion + medallion pipelines.
+# Deploy with: databricks bundle deploy -t dev   (then `databricks bundle run <job> -t dev`)
+bundle:
+  name: dataworks2-pipelines
+
+variables:
+  inbound_catalog:
+    description: Catalog for raw / bronze landing
+    default: dw2_inbound_dev
+  curated_catalog:
+    description: Catalog for silver
+    default: dw2_curated_dev
+  outbound_catalog:
+    description: Catalog for gold data products
+    default: dw2_outbound_dev
+  node_type_id:
+    description: Azure node type for job clusters
+    default: Standard_DS3_v2
+
+include:
+  - resources/*.yml
+
+targets:
+  dev:
+    mode: development
+    default: true
+    workspace:
+      host: https://REPLACE_ME.azuredatabricks.net
+    variables:
+      inbound_catalog: dw2_inbound_dev
+      curated_catalog: dw2_curated_dev
+      outbound_catalog: dw2_outbound_dev
+
+  test:
+    mode: production
+    workspace:
+      host: https://REPLACE_ME-test.azuredatabricks.net
+      root_path: /Workspace/Shared/.bundle/${bundle.name}/${bundle.target}
+    variables:
+      inbound_catalog: dw2_inbound_test
+      curated_catalog: dw2_curated_test
+      outbound_catalog: dw2_outbound_test
+    run_as:
+      service_principal_name: REPLACE_ME-ingestion-sp-app-id
+
+  prod:
+    mode: production
+    workspace:
+      host: https://REPLACE_ME-prod.azuredatabricks.net
+      root_path: /Workspace/Shared/.bundle/${bundle.name}/${bundle.target}
+    variables:
+      inbound_catalog: dw2_inbound_prod
+      curated_catalog: dw2_curated_prod
+      outbound_catalog: dw2_outbound_prod
+    run_as:
+      service_principal_name: REPLACE_ME-prod-ingestion-sp-app-id

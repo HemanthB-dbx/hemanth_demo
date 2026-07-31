@@ -1,0 +1,10 @@
+# Copy to dev.tfvars and replace REPLACE_ME. Apply with: terraform apply -var-file=dev.tfvars
+databricks_workspace_url = "https://REPLACE_ME.azuredatabricks.net"
+
+# Leave null on first apply (catalog does not exist yet). Set after mounting the share.
+shared_catalog_name = null # e.g. "atlas_gold"
+
+consumer_grants = [
+  { principal = "dw2-consumers", privileges = ["USE_CATALOG"] },
+  { principal = "dw2-data-engineers", privileges = ["USE_CATALOG", "USE_SCHEMA", "SELECT"] },
+]

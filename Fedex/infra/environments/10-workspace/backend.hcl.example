@@ -1,0 +1,7 @@
+# Partial backend config. Copy to backend-<env>.hcl and fill in FedEx-provided values, then:
+#   terraform init -backend-config=backend-dev.hcl
+# The state storage account/container is provisioned by the FedEx infrastructure team.
+resource_group_name  = "REPLACE_ME-tfstate-rg"
+storage_account_name = "REPLACE_ME_tfstate_sa"
+container_name       = "tfstate"
+key                  = "dataworks2/10-workspace/dev.tfstate"

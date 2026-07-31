@@ -1,0 +1,6 @@
+# Databricks Asset Bundle local state / build artifacts
+.databricks/
+dist/
+build/
+__pycache__/
+*.pyc
